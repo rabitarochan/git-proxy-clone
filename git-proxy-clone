@@ -1,0 +1,76 @@
+#!/bin/sh
+set -eu
+
+usage() {
+    echo "Usage: git proxy-clone [--proxy <host:port>] <remote_url> [<directory>]"
+    echo ""
+    echo "Clone a repository with optional HTTP proxy support."
+    echo ""
+    echo "Options:"
+    echo "  --proxy, -x <host:port>  Use specified HTTP proxy for cloning"
+    echo "  -h, --help               Show this help message"
+    echo ""
+    echo "If --proxy is not specified, global/system proxy settings are bypassed"
+    echo "and a direct connection is used."
+    exit "${1:-0}"
+}
+
+# Parse arguments
+proxy=""
+remote_url=""
+directory=""
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --proxy|-x)
+            if [ $# -lt 2 ]; then
+                echo "Error: --proxy requires a <host:port> argument" >&2
+                usage 1
+            fi
+            proxy="$2"
+            shift 2
+            ;;
+        -h|--help)
+            usage 0
+            ;;
+        -*)
+            echo "Error: Unknown option: $1" >&2
+            usage 1
+            ;;
+        *)
+            if [ -z "$remote_url" ]; then
+                remote_url="$1"
+            elif [ -z "$directory" ]; then
+                directory="$1"
+            else
+                echo "Error: Too many arguments" >&2
+                usage 1
+            fi
+            shift
+            ;;
+    esac
+done
+
+if [ -z "$remote_url" ]; then
+    echo "Error: <remote_url> is required" >&2
+    usage 1
+fi
+
+# Execute git clone
+if [ -n "$proxy" ]; then
+    git -c "http.proxy=http://$proxy" clone "$remote_url" $directory
+else
+    # Bypass global/system proxy settings with empty string
+    git -c "http.proxy=" clone "$remote_url" $directory
+fi
+
+# Determine the clone target directory
+if [ -z "$directory" ]; then
+    directory=$(basename "$remote_url" .git)
+fi
+
+# Save proxy setting to the cloned repository's config
+if [ -n "$proxy" ]; then
+    git -C "$directory" config remote.origin.proxy "http://$proxy"
+    echo "Proxy setting saved: http://$proxy"
+fi
